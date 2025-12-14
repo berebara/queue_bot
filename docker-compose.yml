@@ -1,0 +1,20 @@
+version: '3.8'
+
+services:
+  queue-bot:
+    build: .
+    container_name: queue-bot
+    restart: unless-stopped
+    environment:
+      - BOT_TOKEN=${BOT_TOKEN}
+      - ADMIN_IDS=${ADMIN_IDS}
+      - DATABASE_PATH=/app/data/queues.db
+      - TZ=Europe/Moscow                    # ← Добавить
+    volumes:
+      - ./data:/app/data
+      - /etc/localtime:/etc/localtime:ro    # ← Добавить (Linux)
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
