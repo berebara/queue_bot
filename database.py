@@ -1,5 +1,4 @@
 import sqlite3
-import json
 from datetime import datetime
 from contextlib import contextmanager
 from typing import Optional
@@ -11,19 +10,19 @@ from config import DATABASE_PATH
 
 
 class QueuePhase(Enum):
-    REGISTRATION = "registration"           # Идёт запись
-    ACTIVE = "active"                        # Запись закрыта, можно отказываться
-    ADDITIONAL_REGISTRATION = "additional"   # Донабор
-    CLOSED = "closed"                        # Полностью закрыта
+    REGISTRATION = "registration"
+    ACTIVE = "active"
+    ADDITIONAL_REGISTRATION = "additional"
+    CLOSED = "closed"
 
 
 class ParticipantStatus(Enum):
-    PENDING = "pending"       # Ожидает рандомизации
-    MAIN = "main"             # В основном списке
-    RESERVE = "reserve"       # В резерве
-    WAITING = "waiting"       # Не попал
-    DECLINED = "declined"     # Отказался
-    PROMOTED = "promoted"     # Продвинут из резерва в основной
+    PENDING = "pending"
+    MAIN = "main"
+    RESERVE = "reserve"
+    WAITING = "waiting"
+    DECLINED = "declined"
+    PROMOTED = "promoted"
 
 
 @dataclass
@@ -37,7 +36,6 @@ class Queue:
     phase: QueuePhase
     created_at: datetime
     closes_at: datetime
-    results_message_id: Optional[int] = None
 
 
 @dataclass
@@ -45,7 +43,7 @@ class Participant:
     id: int
     queue_id: str
     user_id: int
-    username: Optional[str]  # @username
+    username: Optional[str]
     full_name: str
     position: Optional[int]
     status: ParticipantStatus
@@ -80,8 +78,7 @@ class Database:
                     reserve_slots INTEGER NOT NULL,
                     phase TEXT NOT NULL DEFAULT 'registration',
                     created_at TEXT NOT NULL,
-                    closes_at TEXT NOT NULL,
-                    results_message_id INTEGER
+                    closes_at TEXT NOT NULL
                 );
                 
                 CREATE TABLE IF NOT EXISTS participants (
@@ -101,19 +98,16 @@ class Database:
                 CREATE INDEX IF NOT EXISTS idx_participant_queue ON participants(queue_id);
             """)
     
-    # ========== QUEUE OPERATIONS ==========
-    
     def create_queue(self, queue: Queue) -> None:
         with self._get_conn() as conn:
             conn.execute("""
                 INSERT INTO queues (id, name, chat_id, message_id, main_slots, reserve_slots, 
-                                   phase, created_at, closes_at, results_message_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                   phase, created_at, closes_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 queue.id, queue.name, queue.chat_id, queue.message_id,
                 queue.main_slots, queue.reserve_slots, queue.phase.value,
-                queue.created_at.isoformat(), queue.closes_at.isoformat(),
-                queue.results_message_id
+                queue.created_at.isoformat(), queue.closes_at.isoformat()
             ))
     
     def get_queue(self, queue_id: str) -> Optional[Queue]:
@@ -132,7 +126,6 @@ class Database:
             return [self._row_to_queue(r) for r in rows]
     
     def get_registration_queues(self) -> list[Queue]:
-        """Получить очереди, ожидающие автозакрытия"""
         with self._get_conn() as conn:
             rows = conn.execute(
                 "SELECT * FROM queues WHERE phase IN ('registration', 'additional')"
@@ -142,10 +135,9 @@ class Database:
     def update_queue(self, queue: Queue) -> None:
         with self._get_conn() as conn:
             conn.execute("""
-                UPDATE queues SET 
-                    message_id = ?, phase = ?, results_message_id = ?
+                UPDATE queues SET message_id = ?, phase = ?, closes_at = ?
                 WHERE id = ?
-            """, (queue.message_id, queue.phase.value, queue.results_message_id, queue.id))
+            """, (queue.message_id, queue.phase.value, queue.closes_at.isoformat(), queue.id))
     
     def find_queue_by_name(self, chat_id: int, name: str) -> Optional[Queue]:
         with self._get_conn() as conn:
@@ -167,11 +159,8 @@ class Database:
             reserve_slots=row["reserve_slots"],
             phase=QueuePhase(row["phase"]),
             created_at=datetime.fromisoformat(row["created_at"]),
-            closes_at=datetime.fromisoformat(row["closes_at"]),
-            results_message_id=row["results_message_id"]
+            closes_at=datetime.fromisoformat(row["closes_at"])
         )
-    
-    # ========== PARTICIPANT OPERATIONS ==========
     
     def add_participant(self, p: Participant) -> None:
         with self._get_conn() as conn:
@@ -211,7 +200,7 @@ class Database:
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT * FROM participants WHERE queue_id = ? ORDER BY position",
+                    "SELECT * FROM participants WHERE queue_id = ? ORDER BY position, joined_at",
                     (queue_id,)
                 ).fetchall()
             return [self._row_to_participant(r) for r in rows]
@@ -285,5 +274,4 @@ class Database:
         )
 
 
-# Глобальный экземпляр
 db = Database()
